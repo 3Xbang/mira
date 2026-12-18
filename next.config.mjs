@@ -27,6 +27,18 @@ const nextConfig = {
         port: "",
         pathname: "/**",
       },
+      {
+        protocol: "https",
+        hostname: "winaii.com",
+        port: "",
+        pathname: "/**",
+      },
+      {
+        protocol: "https",
+        hostname: "www.winaii.com",
+        port: "",
+        pathname: "/**",
+      },
     ],
   },
 };
