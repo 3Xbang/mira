@@ -58,6 +58,8 @@
     "status_sold_out": "Agotado",
     "noFloorPlans": "Planos próximamente.",
     "noProgress": "Actualizaciones próximamente.",
+    "morningPhotos": "Esta mañana en obra",
+    "photoCount": "{count} fotos",
     "noMaterials": "Detalles próximamente.",
     "viewDetails": "Ver detalles",
     "floorPlan": "Plano",
