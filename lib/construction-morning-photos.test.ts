@@ -3,7 +3,9 @@ import {
   bangkokLookbackDates,
   getConstructionConfig,
   getMorningPhotosForProject,
+  getTodayBedroomPhotos,
   getTodaySitePhotos,
+  morningPhotosUrlForProject,
   morningPhotosUrl,
   originFromApiBase,
   parseMorningPhotoPayload,
@@ -243,6 +245,77 @@ describe('getMorningPhotosForProject', () => {
         now: new Date('2026-12-18T03:00:00.000Z'),
       }),
     ).resolves.toEqual([])
+  })
+})
+
+describe('getTodayBedroomPhotos', () => {
+  it('keeps 2BR and 3BR construction projects in separate galleries', async () => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? '')
+      if (url.includes('/public/projects/24/morning-photos') && auth.includes('token-3br')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => contractBody({
+            project: { id: 24, name: { zh: '3-room pool' }, status: 'active' },
+            photos: [{ ...CONTRACT_PHOTO, id: 201, url: 'https://winaii.com/uploads/three.jpg' }],
+          }),
+        }
+      }
+      if (url.includes('/public/projects/10/morning-photos') && auth.includes('token-2br')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => contractBody({
+            project: { id: 10, name: { zh: '2-room' }, status: 'active' },
+            photos: [{ ...CONTRACT_PHOTO, url: 'https://winaii.com/uploads/two.jpg' }],
+          }),
+        }
+      }
+      return { ok: false, status: 404 }
+    })
+
+    const result = await getTodayBedroomPhotos({
+      env: {
+        GL_CONSTRUCTION_API_BASE: 'https://winaii.com/api',
+        GL_CONSTRUCTION_READ_TOKEN_2BR: 'token-2br',
+        GL_CONSTRUCTION_READ_TOKEN_3BR: 'token-3br',
+        GL_CONSTRUCTION_PROJECT_ID_2BR: '10',
+        GL_CONSTRUCTION_PROJECT_ID_3BR: '24',
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+      now: new Date('2026-12-18T03:00:00.000Z'),
+    })
+
+    expect(result.two.map((p) => p.url)).toEqual(['https://winaii.com/uploads/two.jpg'])
+    expect(result.three.map((p) => p.url)).toEqual(['https://winaii.com/uploads/three.jpg'])
+    expect(morningPhotosUrlForProject('https://winaii.com/api', '24', '2026-12-18')).toContain(
+      '/public/projects/24/morning-photos',
+    )
+  })
+
+  it('does not put 2-room photos in 3 Bedroom when the 3BR token is missing', async () => {
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => contractBody({
+        photos: [{ ...CONTRACT_PHOTO, url: 'https://winaii.com/uploads/two.jpg' }],
+      }),
+    }))
+
+    const result = await getTodayBedroomPhotos({
+      env: {
+        GL_CONSTRUCTION_API_BASE: 'https://winaii.com/api',
+        GL_CONSTRUCTION_READ_TOKEN_2BR: 'token-2br',
+        GL_CONSTRUCTION_PROJECT_ID_2BR: '10',
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+      now: new Date('2026-12-18T03:00:00.000Z'),
+    })
+
+    expect(result.two).toHaveLength(1)
+    expect(result.three).toEqual([])
   })
 })
 
