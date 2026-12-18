@@ -13,7 +13,8 @@ export type BedroomGalleries = {
  *   1. GL_CONSTRUCTION_BEDROOM_BY_FLOOR JSON, e.g. {"1":2,"2":2,"3":3}
  *      (construction `floor_no` is building storey, not "2 Bedroom")
  *   2. work_item / process text: 2BR, 两卧, Type A → 2; 3BR, 三卧, Type B → 3
- *   3. Untagged photos split in sort order: first half → 2 Bedroom, rest → 3 Bedroom
+ *   3. Unconfirmed photos (no floor map / no 3BR work_item) stay in 2 Bedroom.
+ *      Do not split by filename — construction has no reliable unit-type field.
  *
  * Override with env; do not treat floor number as bedroom count unless configured.
  */
@@ -48,7 +49,6 @@ export function assignBedroomGroups(
 ): BedroomGalleries {
   const two: string[] = []
   const three: string[] = []
-  const untagged: string[] = []
 
   for (const photo of photos) {
     if (!photo.url) continue
@@ -57,15 +57,8 @@ export function assignBedroomGroups(
       beds = floorMap[photo.floorNo]
     }
     if (beds == null) beds = bedroomFromWorkItem(photo.workItem)
-    if (beds === 2) two.push(photo.url)
-    else if (beds === 3) three.push(photo.url)
-    else untagged.push(photo.url)
-  }
-
-  if (untagged.length) {
-    const split = Math.ceil(untagged.length / 2)
-    two.push(...untagged.slice(0, split))
-    three.push(...untagged.slice(split))
+    if (beds === 3) three.push(photo.url)
+    else two.push(photo.url)
   }
 
   return { two: unique(two), three: unique(three) }

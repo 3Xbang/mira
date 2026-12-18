@@ -40,15 +40,17 @@ describe('assignBedroomGroups', () => {
     expect(groups.three).toEqual(['/b.jpg'])
   })
 
-  it('splits untagged photos first-half 2BR, rest 3BR', () => {
+  it('puts untagged and 2BR photos in 2 Bedroom; only confirmed 3BR in 3 Bedroom', () => {
     const groups = assignBedroomGroups([
       p({ url: '/1.jpg' }),
       p({ url: '/2.jpg' }),
       p({ url: '/3.jpg' }),
       p({ url: '/4.jpg' }),
+      p({ url: '/5.jpg', workItem: '2BR plaster' }),
+      p({ url: '/6.jpg', workItem: '三卧 水电' }),
     ])
-    expect(groups.two).toEqual(['/1.jpg', '/2.jpg'])
-    expect(groups.three).toEqual(['/3.jpg', '/4.jpg'])
+    expect(groups.two).toEqual(['/1.jpg', '/2.jpg', '/3.jpg', '/4.jpg', '/5.jpg'])
+    expect(groups.three).toEqual(['/6.jpg'])
   })
 
   it('parses GL_CONSTRUCTION_BEDROOM_BY_FLOOR JSON', () => {
