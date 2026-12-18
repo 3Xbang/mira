@@ -22,7 +22,7 @@ The public API exposes `url`, `floor_no`, `work_item`, `process` — **not bedro
 
 - `floor_no` is **building storey**, not “2 Bedroom”. Only use it when `GL_CONSTRUCTION_BEDROOM_BY_FLOOR` is set, e.g. `{"1":2,"2":2,"3":3}`.
 - `work_item` text matching `2BR` / `两卧` / `Type A` → 2 Bedroom; `3BR` / `三卧` / `Type B` → 3 Bedroom.
-- **Untagged photos** (today’s `/uploads` fallback has no floor or work item): split in filename order, **first half → 2 Bedroom, rest → 3 Bedroom**, so both groups show today’s site. Revisit when construction tags villa/unit.
+- **Unconfirmed photos** (today’s `/uploads` fallback has no floor or work item): stay in **2 Bedroom**. Only photos confirmed as 3-bedroom (floor map or `3BR` / `三卧` in `work_item`) go in **3 Bedroom**. Do not split by filename.
 
 ```
 GL_CONSTRUCTION_API_BASE=https://winaii.com/api
