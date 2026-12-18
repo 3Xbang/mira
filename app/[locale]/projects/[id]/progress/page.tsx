@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
 import { getProjectById, getProgressByProject } from '@/lib/db'
-import { getTodaySitePhotos, bangkokToday } from '@/lib/construction-morning-photos'
-import { assignBedroomGroups, parseFloorBedroomMap, withPlaceholders } from '@/lib/bedroom-groups'
+import { getTodayBedroomPhotos, bangkokToday } from '@/lib/construction-morning-photos'
+import { withPlaceholders } from '@/lib/bedroom-groups'
 import { t as tl } from '@/lib/types'
 import ContactButton from '@/components/common/ContactButton'
 import ProjectNav from '@/components/project/ProjectNav'
@@ -17,16 +17,18 @@ export default async function ProgressPage({ params }: { params: Promise<{ local
   const [project, updates, today] = await Promise.all([
     getProjectById(id).catch(() => null),
     getProgressByProject(id).catch(() => []),
-    getTodaySitePhotos(id).catch(() => ({
+    getTodayBedroomPhotos().catch(() => ({
       date: bangkokToday(),
-      source: 'none' as const,
-      photos: [],
+      two: [],
+      three: [],
     })),
   ])
   if (!project) notFound()
 
-  const floorMap = parseFloorBedroomMap(process.env.GL_CONSTRUCTION_BEDROOM_BY_FLOOR)
-  const grouped = withPlaceholders(assignBedroomGroups(today.photos, floorMap))
+  const grouped = withPlaceholders({
+    two: today.two.map((p) => p.url),
+    three: today.three.map((p) => p.url),
+  })
   const items = mergeProgressTimeline(updates, [])
   const t = await getTranslations('project')
   const name = tl(project.name, locale)
@@ -72,7 +74,7 @@ export default async function ProgressPage({ params }: { params: Promise<{ local
           />
         )}
 
-        {items.length === 0 && grouped.usedPlaceholder && today.photos.length === 0 && (
+        {items.length === 0 && grouped.usedPlaceholder && today.two.length === 0 && today.three.length === 0 && (
           <div className="text-center py-12 text-gray-400">
             <p>{t('noProgress')}</p>
           </div>

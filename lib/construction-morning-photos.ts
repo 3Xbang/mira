@@ -8,7 +8,10 @@
  *
  * Env (server-only, never NEXT_PUBLIC_):
  *   GL_CONSTRUCTION_API_BASE      e.g. https://winaii.com/api
- *   GL_CONSTRUCTION_READ_TOKEN    project-scoped read token (scope=morning_photos)
+ *   GL_CONSTRUCTION_READ_TOKEN    project-scoped read token (scope=morning_photos); 2BR fallback
+ *   GL_CONSTRUCTION_READ_TOKEN_2BR    2-bedroom construction project token (MIRA NO.1 2-room)
+ *   GL_CONSTRUCTION_READ_TOKEN_3BR    3-bedroom construction project token (3-room pool mira NO.1)
+ *   GL_CONSTRUCTION_PROJECT_ID_2BR / _3BR   optional; drop payload if project.id mismatches
  *   GL_CONSTRUCTION_MIRA_PROJECT_ID   optional; only this Mira listing shows photos
  *   GL_CONSTRUCTION_PROJECT_ID    optional; drop the payload if project.id mismatches
  *   GL_CONSTRUCTION_READ_TOKEN_MAP    optional JSON {"mira-id":"token"} for extra listings
@@ -343,6 +346,24 @@ export type TodaySitePhotos = {
   photos: SitePhoto[]
 }
 
+export type TodayBedroomPhotos = {
+  date: string
+  two: SitePhoto[]
+  three: SitePhoto[]
+}
+
+/** 2BR / 3BR each have their own construction project token. Do not share one dump. */
+export function bedroomReadTokens(env: NodeJS.Dict<string> = process.env): {
+  two: string | null
+  three: string | null
+} {
+  const two =
+    envVal(env, 'GL_CONSTRUCTION_READ_TOKEN_2BR', 'GL_CONSTRUCTION_READ_TOKEN_2BEDROOM') ||
+    envVal(env, 'GL_CONSTRUCTION_READ_TOKEN', 'CONSTRUCTION_API_TOKEN')
+  const three = envVal(env, 'GL_CONSTRUCTION_READ_TOKEN_3BR', 'GL_CONSTRUCTION_READ_TOKEN_3BEDROOM')
+  return { two: two || null, three: three || null }
+}
+
 /**
  * Today's site photos for the 2BR / 3BR progress block.
  * Prefers the contract API; if it is undeployed, lists public /uploads for that Bangkok day.
@@ -389,6 +410,56 @@ export async function getTodaySitePhotos(
   const { fetchUploadsForDate } = await import('./construction-uploads-fallback')
   const photos = await fetchUploadsForDate(date, photoOrigin, fetchFn)
   return { date, source: photos.length ? 'uploads' : 'none', photos }
+}
+
+/**
+ * Today on site: 2 Bedroom and 3 Bedroom photos from separate construction projects.
+ * 3 Bedroom is only the 3-room pool project (token + optional project id). Never /uploads.
+ */
+export async function getTodayBedroomPhotos(
+  options?: {
+    env?: NodeJS.Dict<string>
+    fetch?: FetchLike
+    now?: Date
+  },
+): Promise<TodayBedroomPhotos> {
+  const env = options?.env ?? process.env
+  const now = options?.now ?? new Date()
+  const date = bangkokToday(now)
+  const fetchFn = options?.fetch ?? fetch
+  const apiBase = normalizeApiBase(
+    envVal(env, 'GL_CONSTRUCTION_API_BASE', 'CONSTRUCTION_API_BASE') || DEFAULT_API_BASE,
+  )
+  const photoOrigin =
+    (env.GL_CONSTRUCTION_PHOTO_ORIGIN ?? env.CONSTRUCTION_PHOTO_ORIGIN ?? '').trim().replace(/\/$/, '')
+    || originFromApiBase(apiBase)
+  const tokens = bedroomReadTokens(env)
+  const twoId = envVal(env, 'GL_CONSTRUCTION_PROJECT_ID_2BR')
+  const threeId = envVal(env, 'GL_CONSTRUCTION_PROJECT_ID_3BR')
+  const [two, three] = await Promise.all([
+    photosForReadToken(fetchFn, apiBase, photoOrigin, date, tokens.two, twoId),
+    photosForReadToken(fetchFn, apiBase, photoOrigin, date, tokens.three, threeId),
+  ])
+  return { date, two, three }
+}
+
+async function photosForReadToken(
+  fetchFn: FetchLike,
+  apiBase: string,
+  photoOrigin: string,
+  date: string,
+  token: string | null,
+  expectedProjectId: string,
+): Promise<SitePhoto[]> {
+  if (!token) return []
+  const url = expectedProjectId
+    ? morningPhotosUrlForProject(apiBase, expectedProjectId, date)
+    : morningPhotosUrl(apiBase, date)
+  const first = await getJson(fetchFn, url, token)
+  if (first.status !== 'ok') return []
+  const gotId = constructionProjectId(first.body)
+  if (expectedProjectId && gotId && gotId !== expectedProjectId) return []
+  return parseSitePhotos(first.body, photoOrigin, date).filter((p) => p.date === date)
 }
 
 function tokenForMiraProject(
@@ -473,6 +544,13 @@ function sortDays(days: MorningPhotoDay[]): MorningPhotoDay[] {
 export function morningPhotosUrl(apiBase: string, date: string): string {
   const base = apiBase.replace(/\/$/, '')
   const url = new URL(`${base}${MORNING_PHOTOS_PATH}`)
+  url.searchParams.set('date', date)
+  return url.toString()
+}
+
+export function morningPhotosUrlForProject(apiBase: string, projectId: string, date: string): string {
+  const base = apiBase.replace(/\/$/, '')
+  const url = new URL(`${base}/public/projects/${encodeURIComponent(projectId)}/morning-photos`)
   url.searchParams.set('date', date)
   return url.toString()
 }
