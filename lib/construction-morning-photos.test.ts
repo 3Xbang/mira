@@ -3,6 +3,7 @@ import {
   bangkokLookbackDates,
   getConstructionConfig,
   getMorningPhotosForProject,
+  getTodaySitePhotos,
   morningPhotosUrl,
   originFromApiBase,
   parseMorningPhotoPayload,
@@ -242,6 +243,40 @@ describe('getMorningPhotosForProject', () => {
         now: new Date('2026-12-18T03:00:00.000Z'),
       }),
     ).resolves.toEqual([])
+  })
+})
+
+describe('getTodaySitePhotos', () => {
+  it('falls back to public /uploads when the morning-photos API is 404', async () => {
+    const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/public/morning-photos')) {
+        return { ok: false, status: 404 }
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => `
+          <a href="morning.jpeg">morning.jpeg</a>  18-Dec-2026 01:47  100
+          <a href="afternoon.jpg">afternoon.jpg</a>  18-Dec-2026 06:18  100
+        `,
+      }
+    })
+
+    const result = await getTodaySitePhotos('mira-villa', {
+      env: {
+        GL_CONSTRUCTION_API_BASE: 'https://winaii.com/api',
+        GL_CONSTRUCTION_READ_TOKEN: 'secret-token',
+      },
+      fetch: fetchMock as unknown as typeof fetch,
+      now: new Date('2026-12-18T03:00:00.000Z'),
+    })
+
+    expect(result.source).toBe('uploads')
+    expect(result.date).toBe('2026-12-18')
+    expect(result.photos.map((p) => p.url)).toEqual([
+      'https://winaii.com/uploads/morning.jpeg',
+    ])
   })
 })
 

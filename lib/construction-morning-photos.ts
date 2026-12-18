@@ -13,6 +13,8 @@
  *   GL_CONSTRUCTION_PROJECT_ID    optional; drop the payload if project.id mismatches
  *   GL_CONSTRUCTION_READ_TOKEN_MAP    optional JSON {"mira-id":"token"} for extra listings
  *   GL_CONSTRUCTION_LOOKBACK_DAYS     optional, default 14 Bangkok calendar days
+ *   GL_CONSTRUCTION_BEDROOM_BY_FLOOR  optional JSON {"1":2,"3":3} — floor_no → 2|3
+ *   GL_CONSTRUCTION_DISABLE_UPLOADS_FALLBACK=1  skip /uploads listing if API is down
  *
  * Morning means photos.photo_category = 'morning', not a clock window.
  * 200 + photos: [] is a quiet empty day. 401/403/404/5xx → [] (keep CMS progress).
@@ -23,6 +25,17 @@ export type MorningPhotoDay = {
   date: string
   urls: string[]
 }
+
+/** Public fields only. workItem is used for 2BR/3BR mapping, never rendered. */
+export type SitePhoto = {
+  url: string
+  date: string
+  floorNo: number | null
+  workItem: string | null
+  id: string | null
+}
+
+type FetchLike = typeof fetch
 
 export type ConstructionPhotosConfig = {
   apiBase: string
@@ -272,7 +285,111 @@ export function parseMorningPhotoPayload(
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
-type FetchLike = typeof fetch
+function floorNoOf(rec: Record<string, unknown>): number | null {
+  const v = rec.floor_no ?? rec.floorNo
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string' && v.trim()) {
+    const n = Number.parseInt(v, 10)
+    return Number.isInteger(n) ? n : null
+  }
+  const process = asRecord(rec.process)
+  if (process && typeof process.floor_no === 'number') return process.floor_no
+  return null
+}
+
+/** Contract photo rows with floor_no / work_item kept only for 2BR/3BR mapping. */
+export function parseSitePhotos(
+  payload: unknown,
+  photoOrigin: string,
+  fallbackDate?: string,
+): SitePhoto[] {
+  const root = asRecord(payload)
+  if (!root || root.success === false) return []
+  const photos = asArray(root.photos)
+  if (!photos) return []
+  const rootDate =
+    (typeof root.date === 'string' ? toBangkokDate(root.date) : null) ??
+    (fallbackDate ? toBangkokDate(fallbackDate) : null)
+  const out: SitePhoto[] = []
+  for (const item of photos) {
+    if (typeof item === 'string') {
+      const url = resolvePhotoUrl(item, photoOrigin)
+      if (url && rootDate) out.push({ url, date: rootDate, floorNo: null, workItem: null, id: null })
+      continue
+    }
+    const rec = asRecord(item)
+    if (!rec || !photoLooksMorning(rec)) continue
+    const date =
+      (pickString(rec, ['report_date', 'date']) ? toBangkokDate(pickString(rec, ['report_date', 'date'])!) : null) ??
+      (pickString(rec, ['taken_at', 'upload_time']) ? toBangkokDate(pickString(rec, ['taken_at', 'upload_time'])!) : null) ??
+      rootDate
+    const url = urlFromPhoto(rec, photoOrigin)
+    if (!date || !url) continue
+    const idRaw = rec.id
+    out.push({
+      url,
+      date,
+      floorNo: floorNoOf(rec),
+      workItem: pickString(rec, ['work_item', 'work_item_name']),
+      id: idRaw == null ? null : String(idRaw),
+    })
+  }
+  return out
+}
+
+export type TodaySitePhotos = {
+  date: string
+  source: 'api' | 'uploads' | 'none'
+  photos: SitePhoto[]
+}
+
+/**
+ * Today's site photos for the 2BR / 3BR progress block.
+ * Prefers the contract API; if it is undeployed, lists public /uploads for that Bangkok day.
+ */
+export async function getTodaySitePhotos(
+  miraProjectId: string,
+  options?: {
+    env?: NodeJS.Dict<string>
+    fetch?: FetchLike
+    now?: Date
+  },
+): Promise<TodaySitePhotos> {
+  const env = options?.env ?? process.env
+  const now = options?.now ?? new Date()
+  const date = bangkokToday(now)
+  const fetchFn = options?.fetch ?? fetch
+  const photoOrigin =
+    (env.GL_CONSTRUCTION_PHOTO_ORIGIN ?? env.CONSTRUCTION_PHOTO_ORIGIN ?? '').trim().replace(/\/$/, '')
+    || originFromApiBase(
+      normalizeApiBase(envVal(env, 'GL_CONSTRUCTION_API_BASE', 'CONSTRUCTION_API_BASE') || DEFAULT_API_BASE),
+    )
+
+  const config = getConstructionConfig(env)
+  const token = config ? tokenForMiraProject(config, miraProjectId) : null
+  if (token && config) {
+    const first = await getJson(fetchFn, morningPhotosUrl(config.apiBase, date), token)
+    if (first.status === 'ok') {
+      if (
+        config.expectedConstructionProjectId &&
+        constructionProjectId(first.body) &&
+        constructionProjectId(first.body) !== config.expectedConstructionProjectId
+      ) {
+        return { date, source: 'none', photos: [] }
+      }
+      const photos = parseSitePhotos(first.body, config.photoOrigin, date).filter((p) => p.date === date)
+      return { date, source: 'api', photos }
+    }
+  }
+
+  if ((env.GL_CONSTRUCTION_DISABLE_UPLOADS_FALLBACK ?? '').trim() === '1') {
+    return { date, source: 'none', photos: [] }
+  }
+
+  const { fetchUploadsForDate } = await import('./construction-uploads-fallback')
+  const photos = await fetchUploadsForDate(date, photoOrigin, fetchFn)
+  return { date, source: photos.length ? 'uploads' : 'none', photos }
+}
 
 function tokenForMiraProject(
   config: ConstructionPhotosConfig,
